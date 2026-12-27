@@ -1,7 +1,6 @@
 using System.Windows;
 using Microsoft.Win32;
 using ALTCompress.Engine;
-using Forms = System.Windows.Forms;
 
 namespace ALTCompress.App;
 
@@ -19,8 +18,9 @@ public partial class MainWindow : Window
 
     private void AddFolder_Click(object sender, RoutedEventArgs e)
     {
-        using var dialog = new Forms.FolderBrowserDialog { Description = "圧縮するフォルダーを選択" };
-        if (dialog.ShowDialog() == Forms.DialogResult.OK) AddInputs([dialog.SelectedPath]);
+        var dialog = new OpenFolderDialog { Title = "圧縮するフォルダーを選択", Multiselect = false };
+        if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            AddInputs([dialog.FolderName]);
     }
 
     private void AddInputs(IEnumerable<string> paths)
@@ -96,8 +96,8 @@ public partial class MainWindow : Window
     {
         var open = new OpenFileDialog { Filter = "ALTCompress archive (*.altc)|*.altc", Title = "展開する .altc を選択" };
         if (open.ShowDialog() != true) return;
-        using var folder = new Forms.FolderBrowserDialog { Description = "展開先フォルダーを選択" };
-        if (folder.ShowDialog() != Forms.DialogResult.OK) return;
+        var folder = new OpenFolderDialog { Title = "展開先フォルダーを選択", Multiselect = false };
+        if (folder.ShowDialog() != true || string.IsNullOrWhiteSpace(folder.FolderName)) return;
 
         SetBusy(true);
         try
@@ -108,7 +108,7 @@ public partial class MainWindow : Window
                 ProgressLabel.Text = $"{p.Done}/{p.Total}";
                 StatusText.Text = $"展開中: {p.Current}";
             });
-            int count = await AltcArchive.ExtractAsync(open.FileName, folder.SelectedPath, progress);
+            int count = await AltcArchive.ExtractAsync(open.FileName, folder.FolderName, progress);
             ProgressBar.Value = 100;
             ProgressLabel.Text = "完了";
             StatusText.Text = $"{count} ファイルを展開しました。";
