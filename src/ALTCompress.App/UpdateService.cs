@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace ALTCompress.App;
@@ -22,14 +21,11 @@ internal static class UpdateService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient();
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("ALTCompress-Updater/1.2");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ALTCompress/1.2");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
 
-    // AssemblyVersion is commonly emitted as 1.2.3.0 while GitHub tags use 1.2.3.
-    // Compare both as three-part release versions to avoid treating the same release
-    // as newer/older merely because one side has a revision component.
     private static Version NormalizeReleaseVersion(Version version) =>
         new(version.Major, version.Minor, Math.Max(version.Build, 0));
 
@@ -81,151 +77,46 @@ internal static class UpdateService
         return new ReleaseUpdate(version, notes, package, checksum);
     }
 
-    public static async Task DownloadAndInstallAsync(
+    public static Task DownloadAndInstallAsync(
         ReleaseUpdate update,
         int processId,
         CancellationToken cancellationToken = default)
     {
-        string work = Path.Combine(Path.GetTempPath(), "ALTCompress", "Update-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(work);
-
-        string zipPath = Path.Combine(work, PackageName);
-        string checksumPath = Path.Combine(work, ChecksumName);
-        await DownloadAsync(update.PackageUrl, zipPath, cancellationToken);
-        await DownloadAsync(update.ChecksumUrl, checksumPath, cancellationToken);
-
-        string expectedHash = (await File.ReadAllTextAsync(checksumPath, cancellationToken))
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .FirstOrDefault() ?? "";
-
-        if (expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit))
-            throw new InvalidDataException("チェックサムファイルの形式が正しくありません。");
-
-        await using (var package = File.OpenRead(zipPath))
-        {
-            string actualHash = Convert.ToHexString(await SHA256.HashDataAsync(package, cancellationToken));
-            if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("更新ファイルのSHA-256検証に失敗しました。更新を中止しました。");
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         string targetExe = Environment.ProcessPath
-            ?? throw new InvalidOperationException("実行ファイルのパスを取得できません。");
+            ?? throw new InvalidOperationException("実行中の本体EXEのパスを取得できません。");
+        string updaterExe = Path.Combine(AppContext.BaseDirectory, "ALTCompress.Updater.exe");
 
-        string scriptPath = Path.Combine(work, "apply-update.ps1");
-        await File.WriteAllTextAsync(scriptPath, InstallerScript, cancellationToken);
+        if (!File.Exists(updaterExe))
+            throw new FileNotFoundException(
+                "更新専用プログラム ALTCompress.Updater.exe が見つかりません。最新版のインストーラーで修復してください。",
+                updaterExe);
 
         var start = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
+            FileName = updaterExe,
             UseShellExecute = false,
             CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden
+            WorkingDirectory = AppContext.BaseDirectory
         };
 
-        foreach (string arg in new[]
-        {
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath,
-            "-ProcessId", processId.ToString(),
-            "-TargetExe", targetExe,
-            "-PackageZip", zipPath,
-            "-WorkDirectory", work
-        })
-        {
-            start.ArgumentList.Add(arg);
-        }
+        AddArgument(start, "--pid", processId.ToString());
+        AddArgument(start, "--target", targetExe);
+        AddArgument(start, "--package-url", update.PackageUrl.AbsoluteUri);
+        AddArgument(start, "--checksum-url", update.ChecksumUrl.AbsoluteUri);
+        AddArgument(start, "--version", update.Version.ToString(3));
 
         if (Process.Start(start) is null)
-            throw new InvalidOperationException("更新プログラムを起動できませんでした。");
+            throw new InvalidOperationException("ALTCompress.Updater.exeを起動できませんでした。");
 
         System.Windows.Application.Current.Shutdown();
+        return Task.CompletedTask;
     }
 
-    private static async Task DownloadAsync(Uri uri, string destination, CancellationToken cancellationToken)
+    private static void AddArgument(ProcessStartInfo start, string name, string value)
     {
-        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await input.CopyToAsync(output, cancellationToken);
+        start.ArgumentList.Add(name);
+        start.ArgumentList.Add(value);
     }
-
-    private const string InstallerScript = """
-param(
-    [Parameter(Mandatory=$true)][int]$ProcessId,
-    [Parameter(Mandatory=$true)][string]$TargetExe,
-    [Parameter(Mandatory=$true)][string]$PackageZip,
-    [Parameter(Mandatory=$true)][string]$WorkDirectory
-)
-$ErrorActionPreference = 'Stop'
-$log = Join-Path $WorkDirectory 'update.log'
-$stage = Join-Path $WorkDirectory 'stage'
-$backup = "$TargetExe.altcompress-backup"
-
-function Write-UpdateLog([string]$Message) {
-    $line = "[$(Get-Date -Format o)] $Message"
-    Add-Content -LiteralPath $log -Value $line
-}
-
-try {
-    Write-UpdateLog "Updater started. Target=$TargetExe"
-    try {
-        Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction Stop
-    }
-    catch {
-        if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
-            throw 'Application did not close in time.'
-        }
-    }
-
-    Expand-Archive -LiteralPath $PackageZip -DestinationPath $stage -Force
-    $newExe = Join-Path $stage 'ALTCompress.exe'
-    if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) {
-        throw 'Update package does not contain ALTCompress.exe at its root.'
-    }
-
-    if (Test-Path -LiteralPath $TargetExe) {
-        Copy-Item -LiteralPath $TargetExe -Destination $backup -Force
-    }
-
-    $copied = $false
-    for ($attempt = 1; $attempt -le 8 -and -not $copied; $attempt++) {
-        try {
-            Copy-Item -LiteralPath $newExe -Destination $TargetExe -Force
-            $copied = $true
-        }
-        catch {
-            Write-UpdateLog "Replace attempt $attempt failed: $($_.Exception.Message)"
-            if ($attempt -eq 8) { throw }
-            Start-Sleep -Seconds 2
-        }
-    }
-
-    $newVersion = (Get-Item -LiteralPath $TargetExe).VersionInfo.FileVersion
-    Write-UpdateLog "Replacement succeeded. FileVersion=$newVersion"
-    Start-Process -FilePath $TargetExe
-    Write-UpdateLog "New application process launched."
-
-    if (Test-Path -LiteralPath $backup) {
-        Remove-Item -LiteralPath $backup -Force
-    }
-}
-catch {
-    Write-UpdateLog "UPDATE FAILED: $($_.Exception.ToString())"
-    Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show(
-        "ALTCompressの更新に失敗しました。旧バージョンを維持しています。" +
-        [Environment]::NewLine + $_.Exception.Message +
-        [Environment]::NewLine + "ログ: $log",
-        'ALTCompress 更新エラー', 'OK', 'Error'
-    ) | Out-Null
-
-    if (Test-Path -LiteralPath $backup) {
-        Copy-Item -LiteralPath $backup -Destination $TargetExe -Force
-    }
-    if (Test-Path -LiteralPath $TargetExe) {
-        Start-Process -FilePath $TargetExe
-    }
-}
-""";
 }
