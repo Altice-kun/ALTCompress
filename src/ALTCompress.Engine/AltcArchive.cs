@@ -46,12 +46,14 @@ public static class AltcArchive
         long bestBytes = long.MaxValue;
         AltcCompressionLevel bestLevel = compressionLevel;
         long originalTotal = sources.Sum(x => new FileInfo(x.FullPath).Length);
-        var levels = compressionLevel switch
-        {
-            AltcCompressionLevel.Fast => new[] { AltcCompressionLevel.Fast, AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
-            AltcCompressionLevel.Normal => new[] { AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
-            _ => new[] { AltcCompressionLevel.Maximum }
-        };
+        var levels = targetArchiveBytes.HasValue
+            ? compressionLevel switch
+            {
+                AltcCompressionLevel.Fast => new[] { AltcCompressionLevel.Fast, AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
+                AltcCompressionLevel.Normal => new[] { AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
+                _ => new[] { AltcCompressionLevel.Maximum }
+            }
+            : new[] { compressionLevel };
 
         try
         {
