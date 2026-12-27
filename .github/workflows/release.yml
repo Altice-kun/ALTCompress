@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "公開するバージョン（例: 1.2.2）"
+        description: "公開するバージョン（例: 1.2.3）"
         required: true
         type: string
-        default: "1.2.2"
+        default: "1.2.3"
 
 permissions:
   contents: write
@@ -31,7 +31,7 @@ jobs:
           if ($env:EVENT_NAME -eq 'workflow_dispatch') {
             $version = $env:INPUT_VERSION
             if ($version -notmatch '^\d+\.\d+\.\d+$') {
-              throw 'Version must use MAJOR.MINOR.PATCH, for example 1.2.1.'
+              throw 'Version must use MAJOR.MINOR.PATCH, for example 1.2.3.'
             }
             $sourceUrl = 'https://github.com/Altice-kun/ALTCompress/archive/refs/heads/main.zip'
           }
@@ -64,7 +64,9 @@ jobs:
         run: |
           $version = $env:RELEASE_VERSION
           dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:AssemblyVersion=$version.0 -p:FileVersion=$version.0 -o artifacts/ALTCompress-win-x64
-          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Main application publish failed.' }
+          dotnet publish src/ALTCompress.Updater/ALTCompress.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=$version -p:AssemblyVersion=$version.0 -p:FileVersion=$version.0 -o artifacts/ALTCompress-win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Updater publish failed.' }
 
       - name: Install Inno Setup
         shell: pwsh
