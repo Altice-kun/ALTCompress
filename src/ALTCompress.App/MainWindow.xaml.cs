@@ -201,7 +201,7 @@ public partial class MainWindow : Window
 
     private async Task RunOperationAsync<T>(
         string title,
-        Func<IProgress<(int Done, int Total, string Current)>, CancellationToken, Task<T>> operation,
+        Func<IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>, CancellationToken, Task<T>> operation,
         Action<T> completed)
     {
         if (_operationRunning) return;
@@ -214,12 +214,12 @@ public partial class MainWindow : Window
         loading.CancelRequested += (_, _) => _operationCts?.Cancel();
         loading.Show();
 
-        var progress = new Progress<(int Done, int Total, string Current)>(p =>
+        var progress = new Progress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>(p =>
         {
             ProgressBar.Value = p.Total <= 0 ? 0 : Math.Clamp(p.Done * 100.0 / p.Total, 0, 100);
             ProgressLabel.Text = $"{p.Done} / {p.Total}";
             StatusText.Text = $"{title}: {p.Current}";
-            if (_loadingWindow is { IsVisible: true }) _loadingWindow.Report(p.Done, p.Total, p.Current);
+            if (_loadingWindow is { IsVisible: true }) _loadingWindow.Report(p.Done, p.Total, p.Current, p.BytesDone, p.BytesTotal);
         });
 
         try
