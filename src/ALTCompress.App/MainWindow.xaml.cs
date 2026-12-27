@@ -22,6 +22,7 @@ public partial class MainWindow : Window
         if (_checkingUpdates) return;
         _checkingUpdates = true;
         UpdateStatus.Text = "更新を確認しています...";
+        bool updateWasAccepted = false;
         try
         {
             var update = await UpdateService.CheckAsync();
@@ -40,6 +41,7 @@ public partial class MainWindow : Window
                 "ALTCompress - アップデート", MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (answer != MessageBoxResult.Yes) return;
 
+            updateWasAccepted = true;
             SetBusy(true);
             UpdateStatus.Text = "更新ファイルをダウンロード・検証しています...";
             await UpdateService.DownloadAndInstallAsync(update, Environment.ProcessId);
@@ -47,7 +49,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             UpdateStatus.Text = "更新確認に失敗しました";
-            if (showUpToDate)
+            if (showUpToDate || updateWasAccepted)
                 MessageBox.Show(ex.Message, "ALTCompress - 更新エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { _checkingUpdates = false; }
