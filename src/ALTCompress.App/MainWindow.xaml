@@ -2,20 +2,22 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="ALTCompress" Height="690" Width="940" MinHeight="600" MinWidth="780"
- WindowStartupLocation="CenterScreen" Background="#F3F5F9">
+ WindowStartupLocation="CenterScreen" Background="#F3F5F9" Loaded="Window_Loaded">
  <Grid Margin="24">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <DockPanel Grid.Row="0" Margin="0,0,0,20">
    <Border Width="46" Height="46" CornerRadius="12" Background="#2878D0" DockPanel.Dock="Left">
     <TextBlock Text="A" Foreground="White" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
    </Border>
-   <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
-    <TextBlock Text="ALTCompress" FontSize="25" FontWeight="SemiBold" Foreground="#172033"/>
-    <TextBlock Text="独自圧縮コンテナ  •  .altc" Foreground="#667085" FontSize="12"/>
-   </StackPanel>
+   <Button DockPanel.Dock="Right" Content="更新を確認" Click="CheckUpdates_Click" Padding="14,9" Margin="8,0,0,0" VerticalAlignment="Center"/>
    <Border DockPanel.Dock="Right" Background="#E4F5EB" CornerRadius="12" Padding="12,7" VerticalAlignment="Center">
     <TextBlock Text="WINDOWS x64" Foreground="#187044" FontWeight="SemiBold"/>
    </Border>
+   <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+    <TextBlock Text="ALTCompress" FontSize="25" FontWeight="SemiBold" Foreground="#172033"/>
+    <TextBlock Text="独自圧縮コンテナ  •  .altc" Foreground="#667085" FontSize="12"/>
+    <TextBlock x:Name="UpdateStatus" Text="バージョン確認中..." Foreground="#2878D0" FontSize="11" Margin="0,3,0,0"/>
+   </StackPanel>
   </DockPanel>
   <Border Grid.Row="1" Background="White" CornerRadius="14" Padding="18" Margin="0,0,0,16">
    <StackPanel>
