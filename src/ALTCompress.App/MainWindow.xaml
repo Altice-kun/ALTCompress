@@ -1,0 +1,64 @@
+<Window x:Class="ALTCompress.App.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="ALTCompress" Height="690" Width="940" MinHeight="600" MinWidth="780"
+ WindowStartupLocation="CenterScreen" Background="#F3F5F9">
+ <Grid Margin="24">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Grid.Row="0" Margin="0,0,0,20">
+   <Border Width="46" Height="46" CornerRadius="12" Background="#2878D0" DockPanel.Dock="Left">
+    <TextBlock Text="A" Foreground="White" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   </Border>
+   <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+    <TextBlock Text="ALTCompress" FontSize="25" FontWeight="SemiBold" Foreground="#172033"/>
+    <TextBlock Text="独自圧縮コンテナ  •  .altc" Foreground="#667085" FontSize="12"/>
+   </StackPanel>
+   <Border DockPanel.Dock="Right" Background="#E4F5EB" CornerRadius="12" Padding="12,7" VerticalAlignment="Center">
+    <TextBlock Text="WINDOWS x64" Foreground="#187044" FontWeight="SemiBold"/>
+   </Border>
+  </DockPanel>
+  <Border Grid.Row="1" Background="White" CornerRadius="14" Padding="18" Margin="0,0,0,16">
+   <StackPanel>
+    <TextBlock Text="圧縮するファイル・フォルダー" FontSize="17" FontWeight="SemiBold" Foreground="#172033"/>
+    <TextBlock Text="ファイルやフォルダーを追加してください。フォルダー内の階層は保持されます。" Foreground="#667085" Margin="0,5,0,14"/>
+    <WrapPanel>
+     <Button Content="ファイルを追加" Click="AddFiles_Click" Padding="18,9" Margin="0,0,8,0" Background="#2878D0" Foreground="White" BorderThickness="0"/>
+     <Button Content="フォルダーを追加" Click="AddFolder_Click" Padding="18,9" Margin="0,0,8,0"/>
+     <Button Content="選択をクリア" Click="Clear_Click" Padding="18,9"/>
+    </WrapPanel>
+   </StackPanel>
+  </Border>
+  <Grid Grid.Row="2">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Border Grid.Column="0" Background="White" CornerRadius="14" Padding="16">
+    <DockPanel>
+     <TextBlock DockPanel.Dock="Top" Text="圧縮対象リスト" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
+     <ListBox x:Name="InputList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="2" Background="White" CornerRadius="14" Padding="18">
+    <StackPanel>
+     <TextBlock Text="圧縮設定" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
+     <TextBlock Text="圧縮レベル" Foreground="#667085"/>
+     <TextBlock Text="Maximum（圧縮率優先）" FontWeight="SemiBold" Margin="0,4,0,13"/>
+     <TextBlock Text="出力形式" Foreground="#667085"/>
+     <TextBlock Text=".altc  •  ALTCompress v1" FontWeight="SemiBold" Margin="0,4,0,13"/>
+     <Separator Margin="0,0,0,12"/>
+     <TextBlock Text="ファイル除外オプション" FontWeight="SemiBold" Margin="0,0,0,7"/>
+     <CheckBox x:Name="IncludeMarkdownCheck" Content=".md ファイルを圧縮対象に含める" IsChecked="False" Margin="0,3"/>
+     <CheckBox x:Name="IncludeTextCheck" Content=".txt ファイルを圧縮対象に含める" IsChecked="False" Margin="0,3"/>
+     <TextBlock Text="初期設定では .md / .txt を除外します。" Foreground="#667085" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,14"/>
+     <Button x:Name="CompressButton" Content="圧縮して .altc を作成" Click="Compress_Click" Padding="12" Background="#2878D0" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
+     <Button x:Name="ExtractButton" Content="既存の .altc を展開" Click="Extract_Click" Padding="12" Margin="0,9,0,0"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <Border Grid.Row="3" Background="White" CornerRadius="14" Padding="16" Margin="0,16,0,0">
+   <StackPanel>
+    <DockPanel><TextBlock Text="処理状況" FontWeight="SemiBold"/><TextBlock x:Name="ProgressLabel" Text="待機中" Foreground="#667085" DockPanel.Dock="Right"/></DockPanel>
+    <ProgressBar x:Name="ProgressBar" Height="8" Margin="0,10,0,8" Minimum="0" Maximum="100"/>
+    <TextBlock x:Name="StatusText" Text="ファイルまたはフォルダーを追加してください。" Foreground="#667085" TextWrapping="Wrap"/>
+   </StackPanel>
+  </Border>
+ </Grid>
+</Window>
