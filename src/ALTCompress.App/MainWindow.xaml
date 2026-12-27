@@ -14,7 +14,7 @@
    <Border Width="48" Height="48" CornerRadius="13" Background="#2878D0" DockPanel.Dock="Left">
     <TextBlock Text="A" Foreground="White" FontSize="27" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
    </Border>
-   <Button DockPanel.Dock="Right" Content="更新を確認" Click="CheckUpdates_Click" Margin="8,0,0,0" VerticalAlignment="Center"/>
+   <Button x:Name="CheckUpdatesButton" DockPanel.Dock="Right" Content="更新を確認" Click="CheckUpdates_Click" Margin="8,0,0,0" VerticalAlignment="Center"/>
    <Border DockPanel.Dock="Right" Background="#E4F5EB" CornerRadius="12" Padding="12,7" VerticalAlignment="Center">
     <TextBlock Text="WINDOWS x64" Foreground="#187044" FontWeight="SemiBold"/>
    </Border>
