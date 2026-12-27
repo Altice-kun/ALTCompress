@@ -8,6 +8,8 @@ using System.Text.Json;
 
 namespace ALTCompress.App;
 
+internal sealed class NoReleasePublishedException : Exception { }
+
 internal sealed record ReleaseUpdate(Version Version, string Notes, Uri PackageUrl, Uri ChecksumUrl);
 
 internal static class UpdateService
@@ -31,6 +33,8 @@ internal static class UpdateService
     {
         using var response = await Http.GetAsync($"https://api.github.com/repos/{Repository}/releases/latest",
             HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new NoReleasePublishedException();
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
