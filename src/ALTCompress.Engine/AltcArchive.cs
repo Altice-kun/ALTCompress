@@ -29,7 +29,8 @@ public static class AltcArchive
         AltcCompressionLevel compressionLevel = AltcCompressionLevel.Maximum,
         long? targetArchiveBytes = null)
     {
-        var collected = CollectFiles(inputPaths);
+        cancellationToken.ThrowIfCancellationRequested();
+        var collected = CollectFiles(inputPaths, cancellationToken);
         var excluded = collected.Where(x => IsExcluded(x.FullPath, includeMarkdown, includeText))
             .Select(x => x.ArchivePath).ToArray();
         var sources = collected.Where(x => !IsExcluded(x.FullPath, includeMarkdown, includeText)).ToList();
@@ -339,11 +340,12 @@ public static class AltcArchive
                (!includeText && ext.Equals(".txt", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static List<SourceFile> CollectFiles(IEnumerable<string> paths)
+    private static List<SourceFile> CollectFiles(IEnumerable<string> paths, CancellationToken cancellationToken)
     {
         var result = new List<SourceFile>();
         foreach (string raw in paths)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string full = Path.GetFullPath(raw);
             if (File.Exists(full))
                 result.Add(new SourceFile(full, Path.GetFileName(full)));
@@ -352,6 +354,7 @@ public static class AltcArchive
                 string root = Directory.GetParent(full.TrimEnd(Path.DirectorySeparatorChar))?.FullName ?? full;
                 foreach (string file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     string relative = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
                     result.Add(new SourceFile(file, relative));
                 }
