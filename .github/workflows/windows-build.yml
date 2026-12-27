@@ -20,7 +20,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:RUNNER_TEMP 'altcompress-source.zip'
           $extract = Join-Path $env:RUNNER_TEMP 'altcompress-source'
-          Invoke-WebRequest -Uri 'https://github.com/Altice-kun/ALTCompress/archive/refs/heads/main.zip' -OutFile $archive
+          Invoke-WebRequest -Uri 'https://github.com/Altice-kun/ALTCompress/archive/${{ github.sha }}.zip' -OutFile $archive
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
           $source = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
           if (-not $source) { throw 'Source archive did not contain a repository directory.' }
