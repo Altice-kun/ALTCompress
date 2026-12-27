@@ -211,6 +211,10 @@ public static class AltcArchive
         if (compressedLength < 0 || compressedLength > input.Length - input.Position)
             throw new InvalidDataException("圧縮データのサイズが不正です。");
 
+        long totalOutputBytes = entries.Aggregate(0L, (sum, entry) => checked(sum + entry.OriginalLength));
+        long processedOutputBytes = 0;
+        progress?.Report((0, count, "展開準備中", 0, totalOutputBytes));
+
         using var limited = new LimitedReadStream(input, compressedLength);
         using var decoder = new BrotliStream(limited, CompressionMode.Decompress, leaveOpen: true);
         byte[] buffer = new byte[BufferSize];
@@ -237,6 +241,8 @@ public static class AltcArchive
                         digest.AppendData(buffer, 0, read);
                         await output.WriteAsync(buffer.AsMemory(0, read), token);
                         remaining -= read;
+                        processedOutputBytes = checked(processedOutputBytes + read);
+                        progress?.Report((i, count, entry.Path, processedOutputBytes, totalOutputBytes));
                     }
                     if (!digest.GetHashAndReset().SequenceEqual(entry.Sha256))
                         throw new InvalidDataException($"SHA-256検証に失敗しました: {entry.Path}");
@@ -249,7 +255,7 @@ public static class AltcArchive
             {
                 if (File.Exists(temp)) File.Delete(temp);
             }
-            progress?.Report((i + 1, count, entry.Path, input.Position, input.Length));
+            progress?.Report((i + 1, count, entry.Path, processedOutputBytes, totalOutputBytes));
         }
 
         // A valid solid stream must contain exactly the declared file data.
@@ -301,6 +307,7 @@ public static class AltcArchive
                         if (written > originalLength) throw new InvalidDataException("展開データが宣言サイズを超えました。");
                         digest.AppendData(buffer, 0, read);
                         await output.WriteAsync(buffer.AsMemory(0, read), token);
+                        progress?.Report((i, count, relative, input.Position, input.Length));
                     }
                     if (written != originalLength) throw new InvalidDataException("展開後サイズが一致しません。");
                     if (!digest.GetHashAndReset().SequenceEqual(expectedHash))
