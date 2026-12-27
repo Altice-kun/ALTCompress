@@ -43,11 +43,25 @@
                            Foreground="#667085" TextWrapping="Wrap" MaxHeight="58"/>
                 <ProgressBar x:Name="OperationProgress" Height="12" Minimum="0"
                              Maximum="100" IsIndeterminate="True"/>
-                <DockPanel Margin="0,10,0,20">
+                <DockPanel Margin="0,10,0,6">
                     <TextBlock x:Name="PercentText" Text="準備中" Foreground="#667085"/>
                     <TextBlock x:Name="CountText" Text="" Foreground="#667085"
                                DockPanel.Dock="Right"/>
                 </DockPanel>
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="現在速度" FontSize="11" Foreground="#98A2B3"/>
+                        <TextBlock x:Name="SpeedText" Text="計算中..." FontSize="15" FontWeight="SemiBold" Foreground="#172033"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="推定残り時間" FontSize="11" Foreground="#98A2B3"/>
+                        <TextBlock x:Name="EtaText" Text="計算中..." FontSize="15" FontWeight="SemiBold" Foreground="#172033"/>
+                    </StackPanel>
+                </Grid>
                 <Button x:Name="CancelButton" Content="キャンセル" HorizontalAlignment="Right"
                         MinWidth="120" Padding="14,9" Click="CancelButton_Click"/>
                 <TextBlock x:Name="CancelInfo" Text="キャンセルすると、作成途中の一時ファイルを破棄します。"
