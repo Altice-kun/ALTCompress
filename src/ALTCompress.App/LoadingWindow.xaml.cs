@@ -38,6 +38,16 @@ public partial class LoadingWindow : Window
         DetailText.Text = string.IsNullOrWhiteSpace(current) ? "処理中..." : current;
     }
 
+    public void SetWorking(string message)
+    {
+        OperationProgress.IsIndeterminate = true;
+        PercentText.Text = "処理中";
+        CountText.Text = "";
+        DetailText.Text = message;
+        CancelButton.Visibility = Visibility.Collapsed;
+        CancelInfo.Text = "処理が終わるまで、このウィンドウを開いたままお待ちください。";
+    }
+
     public void SetCancelling()
     {
         CancelButton.IsEnabled = false;
