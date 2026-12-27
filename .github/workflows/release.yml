@@ -1,0 +1,55 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Download tagged source archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ github.ref_name }}"
+          $archive = Join-Path $env:RUNNER_TEMP 'altcompress-source.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'altcompress-source'
+          Invoke-WebRequest -Uri "https://github.com/Altice-kun/ALTCompress/archive/refs/tags/$tag.zip" -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $source = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
+          if (-not $source) { throw 'Source archive did not contain a repository directory.' }
+          Copy-Item -Path (Join-Path $source.FullName '*') -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish Windows x64
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
+          dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:AssemblyVersion=$version.0 -p:FileVersion=$version.0 -o artifacts/ALTCompress-win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+
+      - name: Package and calculate SHA-256
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:GITHUB_WORKSPACE 'ALTCompress-win-x64.zip'
+          Compress-Archive -Path 'artifacts/ALTCompress-win-x64/*' -DestinationPath $package -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ALTCompress-win-x64.zip" | Set-Content -LiteralPath "$package.sha256" -NoNewline
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ALTCompress ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            ALTCompress-win-x64.zip
+            ALTCompress-win-x64.zip.sha256
