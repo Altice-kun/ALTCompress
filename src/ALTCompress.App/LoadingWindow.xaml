@@ -7,6 +7,18 @@
         AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False"
         WindowStartupLocation="Manual">
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="SpinnerRotation"
+                                     Storyboard.TargetProperty="Angle"
+                                     From="0" To="360" Duration="0:0:0.75"
+                                     RepeatBehavior="Forever"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
     <Grid Background="#660B1424">
         <Border Width="460" Padding="28" Background="White" CornerRadius="18"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
