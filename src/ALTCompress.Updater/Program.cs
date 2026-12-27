@@ -41,7 +41,14 @@ internal static class Program
             {
                 using var oldProcess = Process.GetProcessById(processId);
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-                await oldProcess.WaitForExitAsync(timeout.Token);
+                try
+                {
+                    await oldProcess.WaitForExitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException("ALTCompress本体が終了しませんでした。");
+                }
             }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
@@ -53,6 +60,14 @@ internal static class Program
             string stagedExe = Path.Combine(stage, "ALTCompress.exe");
             if (!File.Exists(stagedExe))
                 throw new InvalidDataException("更新ZIPのルートに ALTCompress.exe がありません。");
+
+            string stagedVersionText = FileVersionInfo.GetVersionInfo(stagedExe).FileVersion ?? "";
+            if (!Version.TryParse(stagedVersionText, out var stagedVersion) ||
+                !Version.TryParse(expectedVersion, out var requestedVersion) ||
+                stagedVersion.Major != requestedVersion.Major ||
+                stagedVersion.Minor != requestedVersion.Minor ||
+                stagedVersion.Build != requestedVersion.Build)
+                throw new InvalidDataException($"更新パッケージのバージョンが一致しません。要求={expectedVersion}; 実際={stagedVersionText}");
 
             string backupExe = targetExe + ".altcompress-backup";
             if (File.Exists(targetExe))
@@ -153,8 +168,22 @@ internal static class Program
                 File.Copy(backup, target, overwrite: true);
                 TryDelete(backup);
                 Log(logPath, "Previous executable restored.");
-                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             }
+
+            int processId = int.Parse(options["pid"]);
+            bool oldProcessStillRunning;
+            try
+            {
+                using var process = Process.GetProcessById(processId);
+                oldProcessStillRunning = !process.HasExited;
+            }
+            catch (ArgumentException)
+            {
+                oldProcessStillRunning = false;
+            }
+
+            if (!oldProcessStillRunning && File.Exists(target))
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
         }
         catch (Exception restoreError)
         {
