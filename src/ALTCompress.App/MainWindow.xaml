@@ -20,7 +20,7 @@
    </Border>
    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
     <TextBlock Text="ALTCompress" FontSize="26" FontWeight="SemiBold"/>
-    <TextBlock Text="ソリッド圧縮 • .altc v2 • SHA-256検証" Foreground="#667085" FontSize="12"/>
+    <TextBlock Text="ソリッド圧縮 • .altc v1/v2/v3 • SHA-256検証" Foreground="#667085" FontSize="12"/>
     <TextBlock x:Name="UpdateStatus" Text="バージョン確認中..." Foreground="#2878D0" FontSize="11" Margin="0,3,0,0"/>
    </StackPanel>
   </DockPanel>
@@ -55,9 +55,10 @@
       <ComboBox x:Name="CompressionLevelCombo" SelectedIndex="2" Margin="0,5,0,5">
        <ComboBoxItem Content="高速 — 処理速度優先" Tag="Fast"/>
        <ComboBoxItem Content="標準 — バランス重視" Tag="Normal"/>
-       <ComboBoxItem Content="最高 — 圧縮率優先" Tag="Maximum"/>
+       <ComboBoxItem Content="最高 — Brotli圧縮率優先" Tag="Maximum"/>
+       <ComboBoxItem Content="超高 — Zstandard level 22（時間がかかります）" Tag="Ultra"/>
       </ComboBox>
-      <TextBlock Text="目標サイズを有効にすると、選択レベルから順に強い圧縮を試します。" Foreground="#667085" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,14"/>
+      <TextBlock Text="目標サイズを有効にすると、選択レベルから順に強い圧縮を試します。超高はZstandard level 22を使用します。" Foreground="#667085" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,14"/>
       <Separator Margin="0,0,0,12"/>
       <CheckBox x:Name="UseTargetSizeCheck" Content="圧縮後の目標サイズを指定する" FontWeight="SemiBold" Checked="TargetSizeCheck_Changed" Unchecked="TargetSizeCheck_Changed"/>
       <Grid Margin="0,8,0,14">
