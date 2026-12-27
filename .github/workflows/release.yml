@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "公開するバージョン（例: 1.2.1）"
+        description: "公開するバージョン（例: 1.2.2）"
         required: true
         type: string
-        default: "1.2.1"
+        default: "1.2.2"
 
 permissions:
   contents: write
