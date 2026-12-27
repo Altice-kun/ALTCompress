@@ -23,7 +23,9 @@ public static class AltcArchive
         bool includeMarkdown = false,
         bool includeText = false,
         IProgress<(int Done, int Total, string Current)>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AltcCompressionLevel compressionLevel = AltcCompressionLevel.Maximum,
+        long? targetArchiveBytes = null)
     {
         var collected = CollectFiles(inputPaths);
         var excluded = collected.Where(x => IsExcluded(x.FullPath, includeMarkdown, includeText))
@@ -31,23 +33,78 @@ public static class AltcArchive
         var sources = collected.Where(x => !IsExcluded(x.FullPath, includeMarkdown, includeText)).ToList();
         if (sources.Count == 0)
             throw new InvalidOperationException("圧縮対象のファイルがありません。.md / .txt の除外設定も確認してください。");
-        if (sources.Count > MaxFileCount)
-            throw new InvalidOperationException("ファイル数が上限を超えています。");
+        if (sources.Count > MaxFileCount) throw new InvalidOperationException("ファイル数が上限を超えています。");
+        if (targetArchiveBytes is <= 0) throw new ArgumentOutOfRangeException(nameof(targetArchiveBytes), "目標サイズは1バイト以上にしてください。");
 
         string finalPath = Path.GetFullPath(outputPath);
         Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
-        string buildingPath = finalPath + ".building";
-        string tempPayload = Path.Combine(Path.GetTempPath(), $"altc-solid-{Guid.NewGuid():N}.tmp");
+        string work = Path.Combine(Path.GetTempPath(), $"altc-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(work);
+        string bestArchive = Path.Combine(work, "best.altc");
+        long bestBytes = long.MaxValue;
+        AltcCompressionLevel bestLevel = compressionLevel;
         long originalTotal = sources.Sum(x => new FileInfo(x.FullPath).Length);
+        var levels = compressionLevel switch
+        {
+            AltcCompressionLevel.Fast => new[] { AltcCompressionLevel.Fast, AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
+            AltcCompressionLevel.Normal => new[] { AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
+            _ => new[] { AltcCompressionLevel.Maximum }
+        };
 
         try
         {
+            foreach (var level in levels)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string candidate = Path.Combine(work, $"candidate-{(int)level}.altc");
+                await BuildSolidArchiveAsync(sources, candidate, level, progress, cancellationToken);
+                long size = new FileInfo(candidate).Length;
+                if (size < bestBytes)
+                {
+                    bestBytes = size;
+                    bestLevel = level;
+                    File.Copy(candidate, bestArchive, true);
+                }
+                if (targetArchiveBytes.HasValue && size <= targetArchiveBytes.Value)
+                    break;
+            }
+
+            string staging = finalPath + ".building";
+            File.Copy(bestArchive, staging, true);
+            if (File.Exists(finalPath)) File.Delete(finalPath);
+            File.Move(staging, finalPath);
+            var result = new ArchiveResult(finalPath, originalTotal, bestBytes, sources.Count, excluded)
+            {
+                TargetBytes = targetArchiveBytes,
+                TargetReached = targetArchiveBytes.HasValue && bestBytes <= targetArchiveBytes.Value,
+                UsedCompressionLevel = bestLevel.ToString()
+            };
+            return result;
+        }
+        finally
+        {
+            try { Directory.Delete(work, true); } catch { }
+        }
+    }
+
+    private static async Task BuildSolidArchiveAsync(
+        List<SourceFile> sources, string archivePath, AltcCompressionLevel level,
+        IProgress<(int Done, int Total, string Current)>? progress, CancellationToken cancellationToken)
+    {
+        string tempPayload = archivePath + ".payload";
+        try
+        {
             var entries = new List<ArchiveEntry>(sources.Count);
-            await using (var payload = new FileStream(tempPayload, FileMode.CreateNew, FileAccess.Write,
+            await using (var payload = new FileStream(tempPayload, FileMode.Create, FileAccess.Write,
                 FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                // One continuous Brotli stream: later files can reuse patterns from earlier files.
-                using (var brotli = new BrotliStream(payload, CompressionLevel.SmallestSize, leaveOpen: true))
+                var compression = level switch
+                {
+                    AltcCompressionLevel.Fast => CompressionLevel.Fastest,
+                    AltcCompressionLevel.Normal => CompressionLevel.Optimal,
+                    _ => CompressionLevel.SmallestSize
+                };
+                using (var brotli = new BrotliStream(payload, compression, leaveOpen: true))
                 {
                     byte[] buffer = new byte[BufferSize];
                     int done = 0;
@@ -67,7 +124,6 @@ public static class AltcArchive
                                 await brotli.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                             }
                         }
-
                         entries.Add(new ArchiveEntry(source.ArchivePath, length, digest.GetHashAndReset()));
                         progress?.Report((++done, sources.Count, source.ArchivePath));
                     }
@@ -76,37 +132,24 @@ public static class AltcArchive
             }
 
             long compressedLength = new FileInfo(tempPayload).Length;
-            await using (var output = new FileStream(buildingPath, FileMode.Create, FileAccess.Write,
-                FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using var output = new FileStream(archivePath, FileMode.Create, FileAccess.Write,
+                FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
+            writer.Write(MagicV2);
+            writer.Write(2);
+            writer.Write(entries.Count);
+            foreach (var entry in entries)
             {
-                using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
-                writer.Write(MagicV2);
-                writer.Write(2);
-                writer.Write(entries.Count);
-                foreach (var entry in entries)
-                {
-                    writer.Write(entry.Path);
-                    writer.Write(entry.OriginalLength);
-                    writer.Write(entry.Sha256);
-                }
-                writer.Write(compressedLength);
-                writer.Flush();
-
-                await using var payloadInput = new FileStream(tempPayload, FileMode.Open, FileAccess.Read,
-                    FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                await payloadInput.CopyToAsync(output, BufferSize, cancellationToken);
-                await output.FlushAsync(cancellationToken);
+                writer.Write(entry.Path);
+                writer.Write(entry.OriginalLength);
+                writer.Write(entry.Sha256);
             }
-
-            long archiveBytes = new FileInfo(buildingPath).Length;
-            if (File.Exists(finalPath)) File.Delete(finalPath);
-            File.Move(buildingPath, finalPath);
-            return new ArchiveResult(finalPath, originalTotal, archiveBytes, sources.Count, excluded);
-        }
-        catch
-        {
-            if (File.Exists(buildingPath)) File.Delete(buildingPath);
-            throw;
+            writer.Write(compressedLength);
+            writer.Flush();
+            await using var payloadInput = new FileStream(tempPayload, FileMode.Open, FileAccess.Read,
+                FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await payloadInput.CopyToAsync(output, BufferSize, cancellationToken);
+            await output.FlushAsync(cancellationToken);
         }
         finally
         {
