@@ -11,9 +11,23 @@
         <Border Width="460" Padding="28" Background="White" CornerRadius="18"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel>
-                <TextBlock x:Name="TitleText" Text="処理しています" FontSize="22"
-                           FontWeight="SemiBold" Foreground="#172033"/>
-                <TextBlock x:Name="DetailText" Text="準備中..." Margin="0,10,0,18"
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                    <Grid Width="34" Height="34" Margin="0,0,12,0">
+                        <Ellipse Stroke="#DCE5F2" StrokeThickness="4"/>
+                        <Path x:Name="SpinnerArc"
+                              Data="M 17,2 A 15,15 0 0 1 32,17"
+                              Stroke="#2878E8" StrokeThickness="4"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.RenderTransform>
+                                <RotateTransform x:Name="SpinnerRotation" CenterX="17" CenterY="17"/>
+                            </Path.RenderTransform>
+                        </Path>
+                    </Grid>
+                    <TextBlock x:Name="TitleText" Text="処理しています" FontSize="22"
+                               FontWeight="SemiBold" Foreground="#172033"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock x:Name="DetailText" Text="準備中..." Margin="0,4,0,18"
                            Foreground="#667085" TextWrapping="Wrap" MaxHeight="58"/>
                 <ProgressBar x:Name="OperationProgress" Height="12" Minimum="0"
                              Maximum="100" IsIndeterminate="True"/>
