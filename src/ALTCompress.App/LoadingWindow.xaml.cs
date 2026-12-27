@@ -9,6 +9,7 @@ public partial class LoadingWindow : Window
 
     private readonly Stopwatch _speedClock = new();
     private long _firstBytes;
+    private long _lastBytes;
     private bool _hasByteSample;
 
     public LoadingWindow(Window owner, string title)
@@ -50,10 +51,12 @@ public partial class LoadingWindow : Window
         {
             SpeedText.Text = "計算中..."; EtaText.Text = "計算中..."; return;
         }
-        if (!_hasByteSample)
+        if (!_hasByteSample || bytesDone < _lastBytes)
         {
-            _firstBytes = bytesDone; _speedClock.Restart(); _hasByteSample = true;
+            _firstBytes = bytesDone; _lastBytes = bytesDone;
+            _speedClock.Restart(); _hasByteSample = true;
         }
+        _lastBytes = bytesDone;
         double elapsed = _speedClock.Elapsed.TotalSeconds;
         long measuredBytes = Math.Max(0, bytesDone - _firstBytes);
         double speed = elapsed > 0.5 ? measuredBytes / elapsed : 0;
