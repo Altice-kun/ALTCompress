@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 
 namespace ALTCompress.App;
@@ -5,6 +6,10 @@ namespace ALTCompress.App;
 public partial class LoadingWindow : Window
 {
     public event EventHandler? CancelRequested;
+
+    private readonly Stopwatch _speedClock = new();
+    private long _firstBytes;
+    private bool _hasByteSample;
 
     public LoadingWindow(Window owner, string title)
     {
@@ -23,11 +28,11 @@ public partial class LoadingWindow : Window
         };
     }
 
-    public void Report(int done, int total, string current)
+    public void Report(int done, int total, string current, long bytesDone, long bytesTotal)
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.Invoke(() => Report(done, total, current));
+            Dispatcher.Invoke(() => Report(done, total, current, bytesDone, bytesTotal));
             return;
         }
 
@@ -36,6 +41,47 @@ public partial class LoadingWindow : Window
         PercentText.Text = total <= 0 ? "処理中" : $"{OperationProgress.Value:0.0}%";
         CountText.Text = total <= 0 ? "" : $"{done:N0} / {total:N0} 件";
         DetailText.Text = string.IsNullOrWhiteSpace(current) ? "処理中..." : current;
+        UpdateSpeedAndEta(bytesDone, bytesTotal);
+    }
+
+    private void UpdateSpeedAndEta(long bytesDone, long bytesTotal)
+    {
+        if (bytesDone < 0 || bytesTotal <= 0)
+        {
+            SpeedText.Text = "計算中..."; EtaText.Text = "計算中..."; return;
+        }
+        if (!_hasByteSample)
+        {
+            _firstBytes = bytesDone; _speedClock.Restart(); _hasByteSample = true;
+        }
+        double elapsed = _speedClock.Elapsed.TotalSeconds;
+        long measuredBytes = Math.Max(0, bytesDone - _firstBytes);
+        double speed = elapsed > 0.5 ? measuredBytes / elapsed : 0;
+        if (speed < 1 || elapsed < 1.0)
+        {
+            SpeedText.Text = "計算中..."; EtaText.Text = "計算中..."; return;
+        }
+        SpeedText.Text = FormatRate(speed) + "/s";
+        long remaining = Math.Max(0, bytesTotal - bytesDone);
+        EtaText.Text = remaining == 0 ? "まもなく完了" : FormatDuration(remaining / speed);
+    }
+
+    private static string FormatRate(double bytesPerSecond)
+    {
+        string[] units = { "B", "KB", "MB", "GB", "TB" };
+        int unit = 0; double value = bytesPerSecond;
+        while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
+        return $"{value:0.0} {units[unit]}";
+    }
+
+    private static string FormatDuration(double seconds)
+    {
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) return "計算中...";
+        var duration = TimeSpan.FromSeconds(Math.Min(seconds, TimeSpan.MaxValue.TotalSeconds));
+        if (duration.TotalDays >= 1) return $"{(int)duration.TotalDays}日 {duration.Hours}時間";
+        if (duration.TotalHours >= 1) return $"{(int)duration.TotalHours}時間 {duration.Minutes}分";
+        if (duration.TotalMinutes >= 1) return $"{(int)duration.TotalMinutes}分 {duration.Seconds}秒";
+        return $"{Math.Max(1, duration.Seconds)}秒";
     }
 
     public void SetWorking(string message)
@@ -43,6 +89,9 @@ public partial class LoadingWindow : Window
         OperationProgress.IsIndeterminate = true;
         PercentText.Text = "処理中";
         CountText.Text = "";
+        SpeedText.Text = "計算中...";
+        EtaText.Text = "計算中...";
+        _hasByteSample = false;
         DetailText.Text = message;
         CancelButton.Visibility = Visibility.Collapsed;
         CancelInfo.Text = "処理が終わるまで、このウィンドウを開いたままお待ちください。";
@@ -61,6 +110,8 @@ public partial class LoadingWindow : Window
         OperationProgress.Value = 100;
         PercentText.Text = "完了";
         CountText.Text = "";
+        SpeedText.Text = "—";
+        EtaText.Text = "完了";
         DetailText.Text = message;
         CancelButton.IsEnabled = false;
         CancelButton.Content = "完了";
