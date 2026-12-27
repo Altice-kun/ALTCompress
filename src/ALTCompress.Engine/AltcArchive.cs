@@ -1,0 +1,255 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace ALTCompress.Engine;
+
+/// <summary>ALTCompress v1 container. Payloads are independently Brotli-compressed.</summary>
+public static class AltcArchive
+{
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("ALTComp1");
+    private const int Version = 1;
+    private const int BufferSize = 1024 * 1024;
+
+    public static async Task<ArchiveResult> CompressAsync(
+        IEnumerable<string> inputPaths,
+        string outputPath,
+        bool includeMarkdown = false,
+        bool includeText = false,
+        IProgress<(int Done, int Total, string Current)>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var collected = CollectFiles(inputPaths);
+        var excluded = collected.Where(x => IsExcluded(x.FullPath, includeMarkdown, includeText))
+            .Select(x => x.ArchivePath).ToArray();
+        var sources = collected.Where(x => !IsExcluded(x.FullPath, includeMarkdown, includeText)).ToList();
+        if (sources.Count == 0)
+            throw new InvalidOperationException("圧縮対象のファイルがありません。.md / .txt の除外設定も確認してください。");
+
+        string finalPath = Path.GetFullPath(outputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
+        string buildingPath = finalPath + ".building";
+        long originalTotal = sources.Sum(x => new FileInfo(x.FullPath).Length);
+
+        try
+        {
+            await using var output = new FileStream(buildingPath, FileMode.Create, FileAccess.ReadWrite,
+                FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
+            writer.Write(Magic);
+            writer.Write(Version);
+            writer.Write(sources.Count);
+
+            int done = 0;
+            foreach (var source in sources)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string tempPayload = Path.Combine(Path.GetTempPath(), $"altc-{Guid.NewGuid():N}.tmp");
+                try
+                {
+                    long originalLength = new FileInfo(source.FullPath).Length;
+                    byte[] hash;
+                    await using (var input = new FileStream(source.FullPath, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    await using (var payload = new FileStream(tempPayload, FileMode.CreateNew, FileAccess.ReadWrite,
+                        FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    {
+                        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                        using (var brotli = new BrotliStream(payload, CompressionLevel.SmallestSize, leaveOpen: true))
+                        {
+                            byte[] buffer = new byte[BufferSize];
+                            int read;
+                            while ((read = await input.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+                            {
+                                digest.AppendData(buffer, 0, read);
+                                await brotli.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                            }
+                        }
+                        hash = digest.GetHashAndReset();
+                    }
+
+                    long compressedLength = new FileInfo(tempPayload).Length;
+                    writer.Write(source.ArchivePath);
+                    writer.Write(originalLength);
+                    writer.Write(compressedLength);
+                    writer.Write(hash);
+                    writer.Flush();
+
+                    await using var payloadInput = new FileStream(tempPayload, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    await payloadInput.CopyToAsync(output, BufferSize, cancellationToken);
+                }
+                finally
+                {
+                    if (File.Exists(tempPayload)) File.Delete(tempPayload);
+                }
+
+                progress?.Report((++done, sources.Count, source.ArchivePath));
+            }
+
+            await output.FlushAsync(cancellationToken);
+            long archiveBytes = output.Length;
+            writer.Dispose();
+            await output.DisposeAsync();
+            if (File.Exists(finalPath)) File.Delete(finalPath);
+            File.Move(buildingPath, finalPath);
+            return new ArchiveResult(finalPath, originalTotal, archiveBytes, sources.Count, excluded);
+        }
+        catch
+        {
+            if (File.Exists(buildingPath)) File.Delete(buildingPath);
+            throw;
+        }
+    }
+
+    public static async Task<int> ExtractAsync(
+        string archivePath,
+        string destinationDirectory,
+        IProgress<(int Done, int Total, string Current)>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        string destination = Path.GetFullPath(destinationDirectory);
+        Directory.CreateDirectory(destination);
+        string rootPrefix = destination.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        await using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read,
+            FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var reader = new BinaryReader(input, Encoding.UTF8, leaveOpen: true);
+
+        if (!reader.ReadBytes(Magic.Length).SequenceEqual(Magic))
+            throw new InvalidDataException("ALTCompress形式ではありません。");
+        int version = reader.ReadInt32();
+        if (version != Version) throw new InvalidDataException($"未対応の形式バージョンです: {version}");
+        int count = reader.ReadInt32();
+        if (count < 0 || count > 1_000_000) throw new InvalidDataException("ファイル数が不正です。");
+
+        for (int i = 0; i < count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string relative = reader.ReadString();
+            long originalLength = reader.ReadInt64();
+            long compressedLength = reader.ReadInt64();
+            byte[] expectedHash = reader.ReadBytes(32);
+            if (string.IsNullOrWhiteSpace(relative) || originalLength < 0 || compressedLength < 0 ||
+                expectedHash.Length != 32 || compressedLength > input.Length - input.Position)
+                throw new InvalidDataException("アーカイブ索引が不正です。");
+
+            string normalized = relative.Replace('/', Path.DirectorySeparatorChar);
+            string target = Path.GetFullPath(Path.Combine(destination, normalized));
+            if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("展開先の外を指す不正なパスを検出しました。");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            string temp = target + ".altc-extracting";
+            try
+            {
+                using var limited = new LimitedReadStream(input, compressedLength);
+                using var decoder = new BrotliStream(limited, CompressionMode.Decompress, leaveOpen: true);
+                using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None,
+                    BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    byte[] buffer = new byte[BufferSize];
+                    long written = 0;
+                    int read;
+                    while ((read = await decoder.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+                    {
+                        written += read;
+                        if (written > originalLength)
+                            throw new InvalidDataException("展開データが宣言サイズを超えました。");
+                        digest.AppendData(buffer, 0, read);
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    }
+                    if (written != originalLength)
+                        throw new InvalidDataException("展開後サイズが一致しません。");
+                    if (!digest.GetHashAndReset().SequenceEqual(expectedHash))
+                        throw new InvalidDataException("SHA-256検証に失敗しました。");
+                }
+
+                // デコーダーが消費しなかったペイロード末尾も読み飛ばし、次エントリー境界を維持する。
+                await limited.DrainAsync(cancellationToken);
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(temp, target);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+
+            progress?.Report((i + 1, count, relative));
+        }
+
+        if (input.Position != input.Length)
+            throw new InvalidDataException("アーカイブ末尾に余分なデータがあります。");
+        return count;
+    }
+
+    private static bool IsExcluded(string path, bool includeMarkdown, bool includeText)
+    {
+        string ext = Path.GetExtension(path);
+        return (!includeMarkdown && ext.Equals(".md", StringComparison.OrdinalIgnoreCase)) ||
+               (!includeText && ext.Equals(".txt", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static List<SourceFile> CollectFiles(IEnumerable<string> paths)
+    {
+        var result = new List<SourceFile>();
+        foreach (string raw in paths)
+        {
+            string full = Path.GetFullPath(raw);
+            if (File.Exists(full))
+                result.Add(new SourceFile(full, Path.GetFileName(full)));
+            else if (Directory.Exists(full))
+            {
+                string root = Directory.GetParent(full.TrimEnd(Path.DirectorySeparatorChar))?.FullName
+                    ?? full;
+                foreach (string file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+                {
+                    string relative = Path.GetRelativePath(root, file)
+                        .Replace(Path.DirectorySeparatorChar, '/');
+                    result.Add(new SourceFile(file, relative));
+                }
+            }
+            else throw new FileNotFoundException("入力ファイルまたはフォルダーが見つかりません。", full);
+        }
+
+        return result.GroupBy(x => x.ArchivePath, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First()).OrderBy(x => x.ArchivePath, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private sealed record SourceFile(string FullPath, string ArchivePath);
+
+    private sealed class LimitedReadStream(Stream inner, long remaining) : Stream
+    {
+        private long _remaining = remaining;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => remaining;
+        public override long Position { get => remaining - _remaining; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_remaining <= 0) return 0;
+            int read = inner.Read(buffer, offset, (int)Math.Min(count, _remaining));
+            _remaining -= read;
+            return read;
+        }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_remaining <= 0) return 0;
+            int read = await inner.ReadAsync(buffer[..(int)Math.Min(buffer.Length, _remaining)], cancellationToken);
+            _remaining -= read;
+            return read;
+        }
+        public async Task DrainAsync(CancellationToken token)
+        {
+            byte[] buffer = new byte[81920];
+            while (await ReadAsync(buffer.AsMemory(), token) > 0) { }
+        }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { base.Dispose(disposing); }
+    }
+}
