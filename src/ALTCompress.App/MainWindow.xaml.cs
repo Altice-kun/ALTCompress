@@ -1,5 +1,5 @@
-using System.Windows;
 using System.Globalization;
+using System.Windows;
 using Microsoft.Win32;
 using ALTCompress.Engine;
 
@@ -9,15 +9,19 @@ public partial class MainWindow : Window
 {
     private readonly List<string> _inputs = [];
     private bool _checkingUpdates;
+    private bool _operationRunning;
+    private CancellationTokenSource? _operationCts;
+    private LoadingWindow? _loadingWindow;
+
+    public MainWindow() => InitializeComponent();
 
     private void TargetSizeCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (TargetSizeTextBox is null || TargetUnitCombo is null) return;
-        TargetSizeTextBox.IsEnabled = UseTargetSizeCheck.IsChecked == true;
-        TargetUnitCombo.IsEnabled = UseTargetSizeCheck.IsChecked == true;
+        bool enabled = UseTargetSizeCheck.IsChecked == true && !_operationRunning;
+        TargetSizeTextBox.IsEnabled = enabled;
+        TargetUnitCombo.IsEnabled = enabled;
     }
-
-    public MainWindow() => InitializeComponent();
 
     private async void Window_Loaded(object sender, RoutedEventArgs e) =>
         await CheckForUpdatesAsync(showUpToDate: false);
@@ -66,7 +70,11 @@ public partial class MainWindow : Window
             if (showUpToDate || updateWasAccepted)
                 MessageBox.Show(ex.Message, "ALTCompress - 更新エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally { _checkingUpdates = false; }
+        finally
+        {
+            _checkingUpdates = false;
+            if (updateWasAccepted) SetBusy(false);
+        }
     }
 
     private void AddFiles_Click(object sender, RoutedEventArgs e)
@@ -105,6 +113,7 @@ public partial class MainWindow : Window
 
     private async void Compress_Click(object sender, RoutedEventArgs e)
     {
+        if (_operationRunning) return;
         if (_inputs.Count == 0)
         {
             MessageBox.Show("先にファイルまたはフォルダーを追加してください。", "ALTCompress",
@@ -121,39 +130,29 @@ public partial class MainWindow : Window
         };
         if (save.ShowDialog() != true) return;
 
-        SetBusy(true);
+        long? targetBytes;
+        AltcCompressionLevel selectedLevel;
         try
         {
-            var progress = new Progress<(int Done, int Total, string Current)>(p =>
-            {
-                ProgressBar.Value = 100.0 * p.Done / Math.Max(1, p.Total);
-                ProgressLabel.Text = $"{p.Done}/{p.Total}";
-                StatusText.Text = $"圧縮中: {p.Current}";
-            });
-            AltcCompressionLevel selectedLevel = AltcCompressionLevel.Maximum;
-            if (CompressionLevelCombo.SelectedItem is System.Windows.Controls.ComboBoxItem levelItem &&
-                Enum.TryParse(levelItem.Tag?.ToString(), out AltcCompressionLevel parsedLevel))
-                selectedLevel = parsedLevel;
+            selectedLevel = GetSelectedCompressionLevel();
+            targetBytes = GetTargetBytes();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "ALTCompress - 設定エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
-            long? targetBytes = null;
-            if (UseTargetSizeCheck.IsChecked == true)
-            {
-                if (!decimal.TryParse(TargetSizeTextBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out decimal amount) || amount <= 0)
-                    throw new InvalidOperationException("目標サイズには0より大きい数値を入力してください。");
-                decimal multiplier = TargetUnitCombo.SelectedIndex == 1 ? 1024m * 1024m * 1024m : 1024m * 1024m;
-                decimal bytes = amount * multiplier;
-                if (bytes > long.MaxValue) throw new InvalidOperationException("目標サイズが大きすぎます。");
-                targetBytes = decimal.ToInt64(decimal.Round(bytes, 0, MidpointRounding.AwayFromZero));
-            }
-
-            var result = await AltcArchive.CompressAsync(
-                _inputs.ToArray(), save.FileName,
-                IncludeMarkdownCheck.IsChecked == true,
-                IncludeTextCheck.IsChecked == true,
-                progress,
-                compressionLevel: selectedLevel,
-                targetArchiveBytes: targetBytes);
-
+        var inputs = _inputs.ToArray();
+        bool includeMarkdown = IncludeMarkdownCheck.IsChecked == true;
+        bool includeText = IncludeTextCheck.IsChecked == true;
+        await RunOperationAsync("ファイルを圧縮しています", async (progress, token) =>
+        {
+            return await Task.Run(() => AltcArchive.CompressAsync(
+                inputs, save.FileName, includeMarkdown, includeText,
+                progress, token, selectedLevel, targetBytes), token);
+        }, result =>
+        {
             ProgressBar.Value = 100;
             ProgressLabel.Text = "完了";
             string excluded = result.ExcludedFiles.Count == 0
@@ -166,43 +165,100 @@ public partial class MainWindow : Window
                     : $"目標未達: {FormatBytes(result.TargetBytes.Value)}（実測 {FormatBytes(result.ArchiveBytes)}）";
             StatusText.Text = $"完了: {result.FileCount} ファイル / 元 {FormatBytes(result.OriginalBytes)} → {FormatBytes(result.ArchiveBytes)} / 削減率 {result.ReductionPercent:F2}% / レベル {result.UsedCompressionLevel} / {targetMessage} / {excluded}";
             MessageBox.Show(StatusText.Text, "ALTCompress - 圧縮完了", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = "エラー: " + ex.Message;
-            MessageBox.Show(ex.ToString(), "ALTCompress - 圧縮エラー", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally { SetBusy(false); }
+        });
     }
 
     private async void Extract_Click(object sender, RoutedEventArgs e)
     {
+        if (_operationRunning) return;
         var open = new OpenFileDialog { Filter = "ALTCompress archive (*.altc)|*.altc", Title = "展開する .altc を選択" };
         if (open.ShowDialog() != true) return;
         var folder = new OpenFolderDialog { Title = "展開先フォルダーを選択", Multiselect = false };
         if (folder.ShowDialog() != true || string.IsNullOrWhiteSpace(folder.FolderName)) return;
 
-        SetBusy(true);
-        try
+        await RunOperationAsync("アーカイブを展開しています", async (progress, token) =>
         {
-            var progress = new Progress<(int Done, int Total, string Current)>(p =>
-            {
-                ProgressBar.Value = 100.0 * p.Done / Math.Max(1, p.Total);
-                ProgressLabel.Text = $"{p.Done}/{p.Total}";
-                StatusText.Text = $"展開中: {p.Current}";
-            });
-            int count = await AltcArchive.ExtractAsync(open.FileName, folder.FolderName, progress);
+            return await Task.Run(() => AltcArchive.ExtractAsync(open.FileName, folder.FolderName, progress, token), token);
+        }, count =>
+        {
             ProgressBar.Value = 100;
             ProgressLabel.Text = "完了";
             StatusText.Text = $"{count} ファイルを展開しました。";
             MessageBox.Show(StatusText.Text, "ALTCompress - 展開完了", MessageBoxButton.OK, MessageBoxImage.Information);
+        });
+    }
+
+    private async Task RunOperationAsync<T>(
+        string title,
+        Func<IProgress<(int Done, int Total, string Current)>, CancellationToken, Task<T>> operation,
+        Action<T> completed)
+    {
+        if (_operationRunning) return;
+        _operationRunning = true;
+        _operationCts = new CancellationTokenSource();
+        SetBusy(true);
+
+        var loading = new LoadingWindow(this, title);
+        _loadingWindow = loading;
+        loading.CancelRequested += (_, _) => _operationCts?.Cancel();
+        loading.Show();
+
+        var progress = new Progress<(int Done, int Total, string Current)>(p =>
+        {
+            ProgressBar.Value = p.Total <= 0 ? 0 : Math.Clamp(p.Done * 100.0 / p.Total, 0, 100);
+            ProgressLabel.Text = $"{p.Done} / {p.Total}";
+            StatusText.Text = $"{title}: {p.Current}";
+            if (_loadingWindow is { IsVisible: true }) _loadingWindow.Report(p.Done, p.Total, p.Current);
+        });
+
+        try
+        {
+            StatusText.Text = "処理を開始しています...";
+            T result = await operation(progress, _operationCts.Token);
+            loading.SetCompleted("処理が正常に完了しました。");
+            completed(result);
+        }
+        catch (OperationCanceledException) when (_operationCts.IsCancellationRequested)
+        {
+            ProgressLabel.Text = "キャンセル";
+            StatusText.Text = "処理をキャンセルしました。一時ファイルは可能な範囲で破棄されました。";
+            loading.SetCompleted("処理をキャンセルしました。");
         }
         catch (Exception ex)
         {
+            ProgressLabel.Text = "エラー";
             StatusText.Text = "エラー: " + ex.Message;
-            MessageBox.Show(ex.ToString(), "ALTCompress - 展開エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(ex.ToString(), "ALTCompress - 処理エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
-        finally { SetBusy(false); }
+        finally
+        {
+            await Task.Delay(650);
+            if (loading.IsVisible) loading.Close();
+            _loadingWindow = null;
+            _operationCts.Dispose();
+            _operationCts = null;
+            _operationRunning = false;
+            SetBusy(false);
+        }
+    }
+
+    private AltcCompressionLevel GetSelectedCompressionLevel()
+    {
+        if (CompressionLevelCombo.SelectedItem is System.Windows.Controls.ComboBoxItem item &&
+            Enum.TryParse(item.Tag?.ToString(), out AltcCompressionLevel level))
+            return level;
+        return AltcCompressionLevel.Maximum;
+    }
+
+    private long? GetTargetBytes()
+    {
+        if (UseTargetSizeCheck.IsChecked != true) return null;
+        if (!decimal.TryParse(TargetSizeTextBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out decimal amount) || amount <= 0)
+            throw new InvalidOperationException("目標サイズには0より大きい数値を入力してください。");
+        decimal multiplier = TargetUnitCombo.SelectedIndex == 1 ? 1024m * 1024m * 1024m : 1024m * 1024m;
+        decimal bytes = amount * multiplier;
+        if (bytes > long.MaxValue) throw new InvalidOperationException("目標サイズが大きすぎます。");
+        return decimal.ToInt64(decimal.Round(bytes, 0, MidpointRounding.AwayFromZero));
     }
 
     private void SetBusy(bool busy)
