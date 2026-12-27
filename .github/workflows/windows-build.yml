@@ -38,12 +38,39 @@ jobs:
         run: dotnet build src/ALTCompress.App/ALTCompress.App.csproj -c Release --no-restore
 
       - name: Publish self-contained Windows x64
-        run: dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/ALTCompress-win-x64
+        shell: pwsh
+        run: |
+          dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/ALTCompress-win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
-      - name: Upload build artifact
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+
+      - name: Create installer and update ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'ISCC.exe was not found.' }
+          & $iscc "/DAppVersion=1.0.0" "installer/ALTCompress.iss"
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
+          Compress-Archive -Path 'artifacts/ALTCompress-win-x64/*' -DestinationPath 'artifacts/ALTCompress-win-x64.zip' -CompressionLevel Optimal
+          $hash = (Get-FileHash -LiteralPath 'artifacts/ALTCompress-win-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ALTCompress-win-x64.zip" | Set-Content -LiteralPath 'artifacts/ALTCompress-win-x64.zip.sha256' -NoNewline
+
+      - name: Upload installer and update package
         uses: actions/upload-artifact@v4
         with:
-          name: ALTCompress-win-x64
-          path: artifacts/ALTCompress-win-x64/
+          name: ALTCompress-Windows-x64
+          path: |
+            artifacts/ALTCompress-Setup.exe
+            artifacts/ALTCompress-win-x64.zip
+            artifacts/ALTCompress-win-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
