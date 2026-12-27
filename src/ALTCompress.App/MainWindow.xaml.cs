@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Globalization;
 using Microsoft.Win32;
 using ALTCompress.Engine;
 
@@ -8,6 +9,13 @@ public partial class MainWindow : Window
 {
     private readonly List<string> _inputs = [];
     private bool _checkingUpdates;
+
+    private void TargetSizeCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (TargetSizeTextBox is null || TargetUnitCombo is null) return;
+        TargetSizeTextBox.IsEnabled = UseTargetSizeCheck.IsChecked == true;
+        TargetUnitCombo.IsEnabled = UseTargetSizeCheck.IsChecked == true;
+    }
 
     public MainWindow() => InitializeComponent();
 
@@ -91,6 +99,7 @@ public partial class MainWindow : Window
     {
         InputList.ItemsSource = null;
         InputList.ItemsSource = _inputs.ToArray();
+        InputCountLabel.Text = $"{_inputs.Count} 件";
         StatusText.Text = $"{_inputs.Count} 件の入力項目を選択中";
     }
 
@@ -121,18 +130,41 @@ public partial class MainWindow : Window
                 ProgressLabel.Text = $"{p.Done}/{p.Total}";
                 StatusText.Text = $"圧縮中: {p.Current}";
             });
+            AltcCompressionLevel selectedLevel = AltcCompressionLevel.Maximum;
+            if (CompressionLevelCombo.SelectedItem is System.Windows.Controls.ComboBoxItem levelItem &&
+                Enum.TryParse(levelItem.Tag?.ToString(), out AltcCompressionLevel parsedLevel))
+                selectedLevel = parsedLevel;
+
+            long? targetBytes = null;
+            if (UseTargetSizeCheck.IsChecked == true)
+            {
+                if (!decimal.TryParse(TargetSizeTextBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out decimal amount) || amount <= 0)
+                    throw new InvalidOperationException("目標サイズには0より大きい数値を入力してください。");
+                decimal multiplier = TargetUnitCombo.SelectedIndex == 1 ? 1024m * 1024m * 1024m : 1024m * 1024m;
+                decimal bytes = amount * multiplier;
+                if (bytes > long.MaxValue) throw new InvalidOperationException("目標サイズが大きすぎます。");
+                targetBytes = decimal.ToInt64(decimal.Round(bytes, 0, MidpointRounding.AwayFromZero));
+            }
+
             var result = await AltcArchive.CompressAsync(
                 _inputs.ToArray(), save.FileName,
                 IncludeMarkdownCheck.IsChecked == true,
                 IncludeTextCheck.IsChecked == true,
-                progress);
+                progress,
+                compressionLevel: selectedLevel,
+                targetArchiveBytes: targetBytes);
 
             ProgressBar.Value = 100;
             ProgressLabel.Text = "完了";
             string excluded = result.ExcludedFiles.Count == 0
                 ? "除外ファイル: なし"
                 : $"除外ファイル: {result.ExcludedFiles.Count} 件（.md / .txt）";
-            StatusText.Text = $"完了: {result.FileCount} ファイル / 元 {FormatBytes(result.OriginalBytes)} → {FormatBytes(result.ArchiveBytes)} / 削減率 {result.ReductionPercent:F2}% / {excluded}";
+            string targetMessage = !result.TargetBytes.HasValue
+                ? "目標サイズ: 未指定"
+                : result.TargetReached
+                    ? $"目標サイズ達成: {FormatBytes(result.TargetBytes.Value)}"
+                    : $"目標未達: {FormatBytes(result.TargetBytes.Value)}（実測 {FormatBytes(result.ArchiveBytes)}）";
+            StatusText.Text = $"完了: {result.FileCount} ファイル / 元 {FormatBytes(result.OriginalBytes)} → {FormatBytes(result.ArchiveBytes)} / 削減率 {result.ReductionPercent:F2}% / レベル {result.UsedCompressionLevel} / {targetMessage} / {excluded}";
             MessageBox.Show(StatusText.Text, "ALTCompress - 圧縮完了", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -177,6 +209,13 @@ public partial class MainWindow : Window
     {
         CompressButton.IsEnabled = !busy;
         ExtractButton.IsEnabled = !busy;
+        InputList.IsEnabled = !busy;
+        CompressionLevelCombo.IsEnabled = !busy;
+        UseTargetSizeCheck.IsEnabled = !busy;
+        TargetSizeTextBox.IsEnabled = !busy && UseTargetSizeCheck.IsChecked == true;
+        TargetUnitCombo.IsEnabled = !busy && UseTargetSizeCheck.IsChecked == true;
+        IncludeMarkdownCheck.IsEnabled = !busy;
+        IncludeTextCheck.IsEnabled = !busy;
         ProgressBar.Value = 0;
         if (busy) { ProgressLabel.Text = "処理中"; StatusText.Text = "処理を開始しています..."; }
     }
