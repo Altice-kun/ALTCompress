@@ -46,6 +46,12 @@ public partial class MainWindow : Window
             UpdateStatus.Text = "更新ファイルをダウンロード・検証しています...";
             await UpdateService.DownloadAndInstallAsync(update, Environment.ProcessId);
         }
+        catch (NoReleasePublishedException)
+        {
+            UpdateStatus.Text = "更新配信の初回リリース待ち";
+            if (showUpToDate)
+                MessageBox.Show("GitHub Releasesに初回バージョンがまだ公開されていません。初回リリース後に自動更新を利用できます。", "ALTCompress", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
         catch (Exception ex)
         {
             UpdateStatus.Text = "更新確認に失敗しました";
