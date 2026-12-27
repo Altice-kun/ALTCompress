@@ -24,7 +24,7 @@ public static class AltcArchive
         string outputPath,
         bool includeMarkdown = false,
         bool includeText = false,
-        IProgress<(int Done, int Total, string Current)>? progress = null,
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress = null,
         CancellationToken cancellationToken = default,
         AltcCompressionLevel compressionLevel = AltcCompressionLevel.Maximum,
         long? targetArchiveBytes = null)
@@ -94,7 +94,7 @@ public static class AltcArchive
 
     private static async Task BuildSolidArchiveAsync(
         List<SourceFile> sources, string archivePath, AltcCompressionLevel level,
-        IProgress<(int Done, int Total, string Current)>? progress, CancellationToken cancellationToken)
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress, CancellationToken cancellationToken)
     {
         string tempPayload = archivePath + ".payload";
         try
@@ -113,6 +113,9 @@ public static class AltcArchive
                 {
                     byte[] buffer = new byte[BufferSize];
                     int done = 0;
+                    long processedBytes = 0;
+                    long totalBytes = sources.Sum(x => new FileInfo(x.FullPath).Length);
+                    progress?.Report((0, sources.Count, "圧縮準備中", 0, totalBytes));
                     foreach (var source in sources)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -125,12 +128,14 @@ public static class AltcArchive
                             while ((read = await input.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
                             {
                                 length = checked(length + read);
+                                processedBytes = checked(processedBytes + read);
                                 digest.AppendData(buffer, 0, read);
+                                progress?.Report((done, sources.Count, source.ArchivePath, processedBytes, totalBytes));
                                 await brotli.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                             }
                         }
                         entries.Add(new ArchiveEntry(source.ArchivePath, length, digest.GetHashAndReset()));
-                        progress?.Report((++done, sources.Count, source.ArchivePath));
+                        progress?.Report((++done, sources.Count, source.ArchivePath, processedBytes, totalBytes));
                     }
                 }
                 await payload.FlushAsync(cancellationToken);
@@ -165,7 +170,7 @@ public static class AltcArchive
     public static async Task<int> ExtractAsync(
         string archivePath,
         string destinationDirectory,
-        IProgress<(int Done, int Total, string Current)>? progress = null,
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress = null,
         CancellationToken cancellationToken = default)
     {
         string destination = Path.GetFullPath(destinationDirectory);
@@ -187,7 +192,7 @@ public static class AltcArchive
 
     private static async Task<int> ExtractV2Async(
         BinaryReader reader, FileStream input, string destination, string rootPrefix,
-        IProgress<(int Done, int Total, string Current)>? progress, CancellationToken token)
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress, CancellationToken token)
     {
         int count = reader.ReadInt32();
         if (count < 0 || count > MaxFileCount) throw new InvalidDataException("ファイル数が不正です。");
@@ -244,7 +249,7 @@ public static class AltcArchive
             {
                 if (File.Exists(temp)) File.Delete(temp);
             }
-            progress?.Report((i + 1, count, entry.Path));
+            progress?.Report((i + 1, count, entry.Path, input.Position, input.Length));
         }
 
         // A valid solid stream must contain exactly the declared file data.
@@ -260,7 +265,7 @@ public static class AltcArchive
     // Reader for archives created by ALTCompress v1.
     private static async Task<int> ExtractV1Async(
         BinaryReader reader, FileStream input, string destination, string rootPrefix,
-        IProgress<(int Done, int Total, string Current)>? progress, CancellationToken token)
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress, CancellationToken token)
     {
         int count = reader.ReadInt32();
         if (count < 0 || count > MaxFileCount) throw new InvalidDataException("ファイル数が不正です。");
@@ -309,7 +314,7 @@ public static class AltcArchive
             {
                 if (File.Exists(temp)) File.Delete(temp);
             }
-            progress?.Report((i + 1, count, relative));
+            progress?.Report((i + 1, count, relative, input.Position, input.Length));
         }
 
         if (input.Position != input.Length) throw new InvalidDataException("アーカイブ末尾に余分なデータがあります。");
