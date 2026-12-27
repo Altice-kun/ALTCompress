@@ -4,6 +4,8 @@ using System.Text;
 
 namespace ALTCompress.Engine;
 
+public enum AltcCompressionLevel { Fast = 0, Normal = 1, Maximum = 2 }
+
 /// <summary>
 /// ALTCompress archive engine.
 /// Version 2 uses a solid Brotli stream so repeated data across files can be shared.
