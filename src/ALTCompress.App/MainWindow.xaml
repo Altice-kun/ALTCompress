@@ -15,7 +15,7 @@
    </Border>
    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
     <TextBlock Text="ALTCompress" FontSize="25" FontWeight="SemiBold" Foreground="#172033"/>
-    <TextBlock Text="独自圧縮コンテナ  •  .altc" Foreground="#667085" FontSize="12"/>
+    <TextBlock Text="ソリッド圧縮対応  •  .altc v2" Foreground="#667085" FontSize="12"/>
     <TextBlock x:Name="UpdateStatus" Text="バージョン確認中..." Foreground="#2878D0" FontSize="11" Margin="0,3,0,0"/>
    </StackPanel>
   </DockPanel>
@@ -42,9 +42,9 @@
     <StackPanel>
      <TextBlock Text="圧縮設定" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
      <TextBlock Text="圧縮レベル" Foreground="#667085"/>
-     <TextBlock Text="Maximum（圧縮率優先）" FontWeight="SemiBold" Margin="0,4,0,13"/>
+     <TextBlock Text="Maximum（ソリッドBrotli・圧縮率優先）" FontWeight="SemiBold" Margin="0,4,0,13"/>
      <TextBlock Text="出力形式" Foreground="#667085"/>
-     <TextBlock Text=".altc  •  ALTCompress v1" FontWeight="SemiBold" Margin="0,4,0,13"/>
+     <TextBlock Text=".altc  •  ALTCompress v2（v1展開対応）" FontWeight="SemiBold" Margin="0,4,0,13"/>
      <Separator Margin="0,0,0,12"/>
      <TextBlock Text="ファイル除外オプション" FontWeight="SemiBold" Margin="0,0,0,7"/>
      <CheckBox x:Name="IncludeMarkdownCheck" Content=".md ファイルを圧縮対象に含める" IsChecked="False" Margin="0,3"/>
