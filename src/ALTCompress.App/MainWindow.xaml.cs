@@ -7,8 +7,51 @@ namespace ALTCompress.App;
 public partial class MainWindow : Window
 {
     private readonly List<string> _inputs = [];
+    private bool _checkingUpdates;
 
     public MainWindow() => InitializeComponent();
+
+    private async void Window_Loaded(object sender, RoutedEventArgs e) =>
+        await CheckForUpdatesAsync(showUpToDate: false);
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e) =>
+        await CheckForUpdatesAsync(showUpToDate: true);
+
+    private async Task CheckForUpdatesAsync(bool showUpToDate)
+    {
+        if (_checkingUpdates) return;
+        _checkingUpdates = true;
+        UpdateStatus.Text = "更新を確認しています...";
+        try
+        {
+            var update = await UpdateService.CheckAsync();
+            if (update is null)
+            {
+                UpdateStatus.Text = $"最新版です（v{UpdateService.CurrentVersion.ToString(3)}）";
+                if (showUpToDate)
+                    MessageBox.Show("現在のバージョンは最新です。", "ALTCompress", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            UpdateStatus.Text = $"新しいバージョン v{update.Version.ToString(3)} が利用可能";
+            string notes = update.Notes.Length > 1800 ? update.Notes[..1800] + "…" : update.Notes;
+            var answer = MessageBox.Show(
+                $"新しいバージョン v{update.Version.ToString(3)} が見つかりました。\n現在: v{UpdateService.CurrentVersion.ToString(3)}\n\n更新内容:\n{notes}\n\nダウンロードして更新しますか？",
+                "ALTCompress - アップデート", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (answer != MessageBoxResult.Yes) return;
+
+            SetBusy(true);
+            UpdateStatus.Text = "更新ファイルをダウンロード・検証しています...";
+            await UpdateService.DownloadAndInstallAsync(update, Environment.ProcessId);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus.Text = "更新確認に失敗しました";
+            if (showUpToDate)
+                MessageBox.Show(ex.Message, "ALTCompress - 更新エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { _checkingUpdates = false; }
+    }
 
     private void AddFiles_Click(object sender, RoutedEventArgs e)
     {
