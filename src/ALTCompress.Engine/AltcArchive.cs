@@ -4,7 +4,7 @@ using System.Text;
 
 namespace ALTCompress.Engine;
 
-public enum AltcCompressionLevel { Fast = 0, Normal = 1, Maximum = 2 }
+public enum AltcCompressionLevel { Fast = 0, Normal = 1, Maximum = 2, Ultra = 3 }
 
 /// <summary>
 /// ALTCompress archive engine.
@@ -15,6 +15,7 @@ public static class AltcArchive
 {
     private static readonly byte[] MagicV1 = Encoding.ASCII.GetBytes("ALTComp1");
     private static readonly byte[] MagicV2 = Encoding.ASCII.GetBytes("ALTComp2");
+    private static readonly byte[] MagicV3 = Encoding.ASCII.GetBytes("ALTComp3");
     private const int BufferSize = 1024 * 1024;
     private const int MaxFileCount = 1_000_000;
     private const long MaxEntrySize = 1L << 50; // 1 PiB safety ceiling.
@@ -51,8 +52,9 @@ public static class AltcArchive
             ? compressionLevel switch
             {
                 AltcCompressionLevel.Fast => new[] { AltcCompressionLevel.Fast, AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
-                AltcCompressionLevel.Normal => new[] { AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum },
-                _ => new[] { AltcCompressionLevel.Maximum }
+                AltcCompressionLevel.Normal => new[] { AltcCompressionLevel.Normal, AltcCompressionLevel.Maximum, AltcCompressionLevel.Ultra },
+                AltcCompressionLevel.Maximum => new[] { AltcCompressionLevel.Maximum, AltcCompressionLevel.Ultra },
+                _ => new[] { AltcCompressionLevel.Ultra }
             }
             : new[] { compressionLevel };
 
@@ -109,7 +111,10 @@ public static class AltcArchive
                     AltcCompressionLevel.Normal => CompressionLevel.Optimal,
                     _ => CompressionLevel.SmallestSize
                 };
-                using (var brotli = new BrotliStream(payload, compression, leaveOpen: true))
+                Stream compressor = level == AltcCompressionLevel.Ultra
+                    ? new ZstdSharp.CompressionStream(payload, 22)
+                    : new BrotliStream(payload, compression, leaveOpen: true);
+                using (compressor)
                 {
                     byte[] buffer = new byte[BufferSize];
                     int done = 0;
@@ -131,7 +136,7 @@ public static class AltcArchive
                                 processedBytes = checked(processedBytes + read);
                                 digest.AppendData(buffer, 0, read);
                                 progress?.Report((done, sources.Count, source.ArchivePath, processedBytes, totalBytes));
-                                await brotli.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                                await compressor.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                             }
                         }
                         entries.Add(new ArchiveEntry(source.ArchivePath, length, digest.GetHashAndReset()));
@@ -145,8 +150,8 @@ public static class AltcArchive
             await using var output = new FileStream(archivePath, FileMode.Create, FileAccess.Write,
                 FileShare.None, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
             using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
-            writer.Write(MagicV2);
-            writer.Write(2);
+            writer.Write(level == AltcCompressionLevel.Ultra ? MagicV3 : MagicV2);
+            writer.Write(level == AltcCompressionLevel.Ultra ? 3 : 2);
             writer.Write(entries.Count);
             foreach (var entry in entries)
             {
@@ -187,12 +192,25 @@ public static class AltcArchive
             return await ExtractV1Async(reader, input, destination, rootPrefix, progress, cancellationToken);
         if (magic.SequenceEqual(MagicV2) && version == 2)
             return await ExtractV2Async(reader, input, destination, rootPrefix, progress, cancellationToken);
+        if (magic.SequenceEqual(MagicV3) && version == 3)
+            return await ExtractV3Async(reader, input, destination, rootPrefix, progress, cancellationToken);
         throw new InvalidDataException("未対応または破損したALTCompress形式です。");
     }
 
-    private static async Task<int> ExtractV2Async(
+    private static Task<int> ExtractV2Async(
         BinaryReader reader, FileStream input, string destination, string rootPrefix,
-        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress, CancellationToken token)
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress, CancellationToken token) =>
+        ExtractSolidAsync(reader, input, destination, rootPrefix, progress, token, useZstandard: false);
+
+    private static Task<int> ExtractV3Async(
+        BinaryReader reader, FileStream input, string destination, string rootPrefix,
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress, CancellationToken token) =>
+        ExtractSolidAsync(reader, input, destination, rootPrefix, progress, token, useZstandard: true);
+
+    private static async Task<int> ExtractSolidAsync(
+        BinaryReader reader, FileStream input, string destination, string rootPrefix,
+        IProgress<(int Done, int Total, string Current, long BytesDone, long BytesTotal)>? progress,
+        CancellationToken token, bool useZstandard)
     {
         int count = reader.ReadInt32();
         if (count < 0 || count > MaxFileCount) throw new InvalidDataException("ファイル数が不正です。");
@@ -216,7 +234,9 @@ public static class AltcArchive
         progress?.Report((0, count, "展開準備中", 0, totalOutputBytes));
 
         using var limited = new LimitedReadStream(input, compressedLength);
-        using var decoder = new BrotliStream(limited, CompressionMode.Decompress, leaveOpen: true);
+        using Stream decoder = useZstandard
+            ? new ZstdSharp.DecompressionStream(limited)
+            : new BrotliStream(limited, CompressionMode.Decompress, leaveOpen: true);
         byte[] buffer = new byte[BufferSize];
 
         for (int i = 0; i < entries.Count; i++)
