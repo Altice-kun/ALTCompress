@@ -55,10 +55,10 @@ public partial class MainWindow : Window
 
             updateWasAccepted = true;
             SetBusy(true);
-            UpdateStatus.Text = "更新ファイルをダウンロード・検証しています...";
+            UpdateStatus.Text = "更新専用プログラムを起動しています...";
 
             var updateLoading = new LoadingWindow(this, "アップデートを適用しています");
-            updateLoading.SetWorking("GitHubから更新ファイルをダウンロードし、SHA-256を検証しています...");
+            updateLoading.SetWorking("Updaterへ更新情報を渡しています。ダウンロードと検証はUpdaterが実行します...");
             _loadingWindow = updateLoading;
             updateLoading.Show();
 
