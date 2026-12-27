@@ -21,108 +21,26 @@ jobs:
     steps:
       - name: Download source archive
         id: source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $version = "${{ inputs.version }}"
-            if ($version -notmatch '^\d+\.\d+\.\d+
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Publish Windows x64
-        shell: pwsh
-        run: |
-          $version = "${{ steps.source.outputs.version }}"
-          dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:AssemblyVersion=$version.0 -p:FileVersion=$version.0 -o artifacts/ALTCompress-win-x64
-          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
-
-      - name: Install Inno Setup
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path -LiteralPath $iscc)) {
-            choco install innosetup --no-progress -y
-            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
-          }
-
-      - name: Create installer and update ZIP
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = "${{ steps.source.outputs.version }}"
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path -LiteralPath $iscc)) { throw 'ISCC.exe was not found.' }
-          & $iscc "/DAppVersion=$version" "installer/ALTCompress.iss"
-          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
-          Compress-Archive -Path 'artifacts/ALTCompress-win-x64/*' -DestinationPath 'artifacts/ALTCompress-win-x64.zip' -CompressionLevel Optimal
-          $hash = (Get-FileHash -LiteralPath 'artifacts/ALTCompress-win-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  ALTCompress-win-x64.zip" | Set-Content -LiteralPath 'artifacts/ALTCompress-win-x64.zip.sha256' -NoNewline
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: ALTCompress v${{ steps.source.outputs.version }}
-          tag_name: v${{ steps.source.outputs.version }}
-          target_commitish: main
-          generate_release_notes: true
-          files: |
-            artifacts/ALTCompress-Setup.exe
-            artifacts/ALTCompress-win-x64.zip
-            artifacts/ALTCompress-win-x64.zip.sha256
-) { throw 'Version must use MAJOR.MINOR.PATCH, for example 1.2.1.' }
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $version = $env:INPUT_VERSION
+            if ($version -notmatch '^\d+\.\d+\.\d+$') {
+              throw 'Version must use MAJOR.MINOR.PATCH, for example 1.2.1.'
+            }
             $sourceUrl = 'https://github.com/Altice-kun/ALTCompress/archive/refs/heads/main.zip'
           }
           else {
-            $tag = "${{ github.ref_name }}"
+            $tag = $env:REF_NAME
             $version = $tag.TrimStart('v', 'V')
-            if ($version -notmatch '^\d+\.\d+\.\d+
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Publish Windows x64
-        shell: pwsh
-        run: |
-          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
-          dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:AssemblyVersion=$version.0 -p:FileVersion=$version.0 -o artifacts/ALTCompress-win-x64
-          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
-
-      - name: Install Inno Setup
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path -LiteralPath $iscc)) {
-            choco install innosetup --no-progress -y
-            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
-          }
-
-      - name: Create installer and update ZIP
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path -LiteralPath $iscc)) { throw 'ISCC.exe was not found.' }
-          & $iscc "/DAppVersion=$version" "installer/ALTCompress.iss"
-          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
-          Compress-Archive -Path 'artifacts/ALTCompress-win-x64/*' -DestinationPath 'artifacts/ALTCompress-win-x64.zip' -CompressionLevel Optimal
-          $hash = (Get-FileHash -LiteralPath 'artifacts/ALTCompress-win-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  ALTCompress-win-x64.zip" | Set-Content -LiteralPath 'artifacts/ALTCompress-win-x64.zip.sha256' -NoNewline
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: ALTCompress ${{ github.ref_name }}
-          generate_release_notes: true
-          files: |
-            artifacts/ALTCompress-Setup.exe
-            artifacts/ALTCompress-win-x64.zip
-            artifacts/ALTCompress-win-x64.zip.sha256
-) { throw "Invalid release tag: $tag" }
+            if ($version -notmatch '^\d+\.\d+\.\d+$') {
+              throw "Invalid release tag: $tag"
+            }
             $sourceUrl = "https://github.com/Altice-kun/ALTCompress/archive/refs/tags/$tag.zip"
           }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -140,27 +58,33 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Publish Windows x64
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
+          $version = $env:RELEASE_VERSION
           dotnet publish src/ALTCompress.App/ALTCompress.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:AssemblyVersion=$version.0 -p:FileVersion=$version.0 -o artifacts/ALTCompress-win-x64
           if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $iscc = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path -LiteralPath $iscc)) {
             choco install innosetup --no-progress -y
             if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
           }
 
       - name: Create installer and update ZIP
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $version = $env:RELEASE_VERSION
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $iscc = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'ISCC.exe was not found.' }
           & $iscc "/DAppVersion=$version" "installer/ALTCompress.iss"
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
@@ -171,7 +95,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: ALTCompress ${{ github.ref_name }}
+          name: ALTCompress v${{ steps.source.outputs.version }}
+          tag_name: v${{ steps.source.outputs.version }}
+          target_commitish: main
           generate_release_notes: true
           files: |
             artifacts/ALTCompress-Setup.exe
