@@ -56,6 +56,12 @@ public partial class MainWindow : Window
             updateWasAccepted = true;
             SetBusy(true);
             UpdateStatus.Text = "更新ファイルをダウンロード・検証しています...";
+
+            var updateLoading = new LoadingWindow(this, "アップデートを適用しています");
+            updateLoading.SetWorking("GitHubから更新ファイルをダウンロードし、SHA-256を検証しています...");
+            _loadingWindow = updateLoading;
+            updateLoading.Show();
+
             await UpdateService.DownloadAndInstallAsync(update, Environment.ProcessId);
         }
         catch (NoReleasePublishedException)
@@ -73,7 +79,12 @@ public partial class MainWindow : Window
         finally
         {
             _checkingUpdates = false;
-            if (updateWasAccepted) SetBusy(false);
+            if (updateWasAccepted)
+            {
+                if (_loadingWindow is { IsVisible: true } updateLoading) updateLoading.Close();
+                _loadingWindow = null;
+                SetBusy(false);
+            }
         }
     }
 
@@ -265,6 +276,7 @@ public partial class MainWindow : Window
     {
         CompressButton.IsEnabled = !busy;
         ExtractButton.IsEnabled = !busy;
+        CheckUpdatesButton.IsEnabled = !busy;
         InputList.IsEnabled = !busy;
         CompressionLevelCombo.IsEnabled = !busy;
         UseTargetSizeCheck.IsEnabled = !busy;
